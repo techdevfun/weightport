@@ -1,0 +1,88 @@
+# weightport demo - real CLI output
+# (recorded Hugging Face metadata, pulled 2026-12-02;
+#  audit Ergo -> audit Qwen3-8B -> check gate fail -> explain vram)
+
+$ weightport init demo-port
+Created demo-port/weightport.json
+Created demo-port/weightport.config.json
+Policy: maxTier WORKSTATION, allowedLicenses [PERMISSIVE], maxDownloadGB 50.
+Next: weightport audit <owner/model>
+
+$ cd demo-port
+
+$ weightport audit Amazon-FMR/Ergo --from-file ../fixtures/Amazon-FMR_Ergo.json --config-file ../fixtures/Amazon-FMR_Ergo-config.json
+Model: Amazon-FMR/Ergo
+Source: fixture (pulled 2026-12-02T07:14:20.769Z)
+Parameters: 1,105,550,933,760 total
+Active parameters: 55,000,000,000 (Amazon announcement, 2026-12-01 (aboutamazon.com/amazon-ergo): 55B active per token)
+Weights VRAM: 1133.34 GB (F32 9.13 GB + BF16 41.87 GB + U8 1082.33 GB)
+KV cache @ 8k context: 2.15 GB
+KV cache @ 1M context: 274.88 GB
+Total @ 8k context: 1135.49 GB
+Download size: 626.1 GB (HF usedStorage)
+License: other -> CUSTOM (commercial use: unknown)
+  Custom license ("other"): read the license text before commercial use. "Other" does not mean "banned", and it does not mean "allowed".
+Gated: no | Private: no | Downloads: 41
+Vendor speed: Ergo Turbo 2,200 tokens/s on Trainium3SR (limited preview); base Ergo over 400 tokens/s on Trainium3
+  Source: Amazon announcement, 2026-12-01 (https://www.aboutamazon.com/amazon-ergo)
+Verdict: DATACENTER-ONLY
+Reasons:
+  - Full weights need 1133.34 GB, over the 640 GB single-server limit.
+  - Active parameters 55,000,000,000 (sourced announcement) vs 1,105,550,933,760 total: the verdict still sizes the full weights, because all of them must be stored.
+  - License is CUSTOM: read the license text before commercial use; it is not part of the VRAM verdict.
+  - Vendor speed path on record: Ergo Turbo 2,200 tokens/s on Trainium3SR (limited preview); base Ergo over 400 tokens/s on Trainium3. Speed above this is rented, not portable.
+
+$ weightport audit Qwen/Qwen3-8B --from-file ../fixtures/Qwen_Qwen3-8B.json --config-file ../fixtures/Qwen_Qwen3-8B-config.json
+Model: Qwen/Qwen3-8B
+Source: fixture (pulled 2026-12-02T07:14:20.769Z)
+Parameters: 8,190,735,360 total
+Active parameters: UNKNOWN
+Weights VRAM: 16.38 GB (BF16 16.38 GB)
+KV cache @ 8k context: 1.21 GB
+KV cache @ 1M context: 154.62 GB
+Total @ 8k context: 17.59 GB
+Download size: 45.45 GB (HF usedStorage)
+License: apache-2.0 -> PERMISSIVE (commercial use: yes)
+  Apache License 2.0 (SPDX Apache-2.0): commercial use allowed.
+Gated: no | Private: no | Downloads: 5,410,511
+Vendor speed: no vendor-speed claim on record for this model.
+Verdict: WORKSTATION
+Reasons:
+  - Full weights need 16.38 GB: fits one workstation GPU (48 GB limit).
+  - Active parameters UNKNOWN (no sourced vendor announcement): the verdict sizes the full weights.
+
+$ weightport audit Amazon-FMR/Ergo --from-file ../fixtures/Amazon-FMR_Ergo.json --config-file ../fixtures/Amazon-FMR_Ergo-config.json --json > audit-ergo.json
+
+$ weightport check --audit audit-ergo.json
+Model: Amazon-FMR/Ergo
+Verdict: DATACENTER-ONLY | Policy maxTier: WORKSTATION | Licenses: PERMISSIVE
+GATE FAIL:
+  - Verdict DATACENTER-ONLY is worse than policy maxTier WORKSTATION.
+  - License class CUSTOM is not in allowedLicenses [PERMISSIVE].
+  - Download size 626.1 GB exceeds policy maxDownloadGB 50 GB.
+exit: 1
+
+$ weightport explain vram
+VRAM math (all sizes in GB, 1 GB = 1,000,000,000 bytes):
+
+  weights = sum over the safetensors dtype breakdown of
+            params x bytes-per-dtype
+            (F32 4, F16/BF16 2, U8/I8 1, F64 8)
+  KV/token = 2 x layers x KV heads x head dim x 2 bytes (BF16)
+  total at 8k = weights + KV at 8,192 tokens
+
+Assumptions, stated on every audit:
+  - Weights VRAM sizes the FULL weights, not the active experts.
+    You must store all of them to run the model.
+  - KV cache assumes BF16 activations. If the config does not
+    publish layers, KV heads and head dim, KV is UNKNOWN,
+    never guessed from the model name.
+  - If no dtype breakdown is reported, weights assume BF16.
+  - Download size is the Hugging Face API usedStorage for the
+    whole repo, which can exceed weights VRAM when a repo
+    ships extra files (tokenizers, alternate precisions).
+
+Example (Qwen/Qwen3-8B, recorded 2026-12-02):
+  8,190,735,360 BF16 params x 2 bytes = 16.38 GB weights
+  KV/token = 2 x 36 layers x 8 heads x 128 dim x 2 = 147,456 B
+  KV at 8k = 1.21 GB, total at 8k = 17.59 GB -> WORKSTATION

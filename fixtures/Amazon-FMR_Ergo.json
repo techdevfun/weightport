@@ -1,0 +1,336 @@
+{
+  "_id": "6b049b1d8a1023b2240e813a",
+  "id": "Amazon-FMR/Ergo",
+  "private": false,
+  "pipeline_tag": "text-generation",
+  "library_name": "transformers",
+  "tags": [
+    "transformers",
+    "safetensors",
+    "ergo",
+    "text-generation",
+    "conversational",
+    "moe",
+    "coding",
+    "en",
+    "base_model:Amazon-FMR/Ergo-bf16",
+    "base_model:quantized:Amazon-FMR/Ergo-bf16",
+    "license:other",
+    "eval-results",
+    "endpoints_compatible",
+    "8-bit",
+    "mxfp4",
+    "region:us"
+  ],
+  "downloads": 41,
+  "likes": 922,
+  "modelId": "Amazon-FMR/Ergo",
+  "author": "Amazon-FMR",
+  "sha": "5700ec7df58ec686f71aff5705e640c03aa530f9",
+  "lastModified": "2026-12-01T17:33:36.000Z",
+  "gated": false,
+  "disabled": false,
+  "widgetData": [
+    {
+      "text": "Hi, what can you help me with?"
+    },
+    {
+      "text": "What is 84 * 3 / 2?"
+    },
+    {
+      "text": "Tell me an interesting fact about the universe!"
+    },
+    {
+      "text": "Explain quantum computing in simple terms."
+    }
+  ],
+  "model-index": null,
+  "config": {
+    "architectures": [
+      "ErgoForCausalLM"
+    ],
+    "model_type": "ergo",
+    "quantization_config": {
+      "quant_method": "mxfp4"
+    },
+    "num_experts": 256,
+    "num_experts_per_tok": 8,
+    "tokenizer_config": {
+      "bos_token": "<bos>",
+      "eos_token": "<ctrl100>",
+      "unk_token": "<unk>",
+      "pad_token": "<pad>"
+    },
+    "chat_template_jinja": "{#- Ergo chat format. Each turn is `Label<ctrl0>...<ctrl100>` and turns are joined by a newline. -#}\n{%- set labels = {'system': 'System', 'developer': 'System', 'user': 'User', 'assistant': 'Assistant', 'tool': 'CodeExecutor', 'function': 'CodeExecutor'} -%}\n{%- set default_system_prompt = 'You are Ergo, a model built by Amazon. You are a helpful agent that is good at everything. Do not present yourself as a real human being; act as a helpful assistant.' -%}\n\n{#- Message content is a string or a list of text parts. -#}\n{%- macro text_of(content) -%}\n    {%- if content is string -%}\n        {{- content -}}\n    {%- elif content is defined and content is not none -%}\n        {%- for part in content -%}\n            {%- if part is string -%}\n                {{- part -}}\n            {%- elif part.type == 'text' -%}\n                {{- part.text -}}\n            {%- else -%}\n                {{- raise_exception('Ergo supports text content only, got ' ~ part.type) -}}\n            {%- endif -%}\n        {%- endfor -%}\n    {%- endif -%}\n{%- endmacro -%}\n\n{#- Preserve complete tool schemas in client key order, adding missing root defaults. -#}\n{%- macro tool_definitions(tools) -%}\n    {%- set out = namespace(definitions=[]) -%}\n    {%- for tool in tools -%}\n        {%- set function = tool.function -%}\n        {%- set parameters = function.get('parameters') -%}\n        {%- if parameters is none -%}\n            {%- set parameters = {} -%}\n        {%- endif -%}\n        {%- if parameters is not mapping -%}\n            {{- raise_exception('Tool parameters must be a JSON object') -}}\n        {%- endif -%}\n        {%- set schema = namespace(value={}) -%}\n        {%- if 'type' not in parameters -%}\n            {%- set schema.value = {'type': 'object'} -%}\n            {%- if 'properties' not in parameters -%}\n                {%- set schema.value = dict(schema.value, properties={}) -%}\n            {%- endif -%}\n        {%- endif -%}\n        {%- for key, value in parameters.items() -%}\n            {%- set schema.value = dict(schema.value, **{key: value}) -%}\n            {%- if key == 'type' and 'properties' not in parameters -%}\n                {%- set schema.value = dict(schema.value, properties={}) -%}\n            {%- endif -%}\n        {%- endfor -%}\n        {%- set definition = {'type': 'function', 'function': {'name': function.name, 'description': function.get('description') or '', 'parameters': schema.value}} -%}\n        {%- set out.definitions = out.definitions + [definition] -%}\n    {%- endfor -%}\n    {{- '\\nThe tool definition is:\\n\\n```json\\n' ~ (out.definitions | tojson(ensure_ascii=false, separators=(',', ':'), sort_keys=false)) ~ '\\n```' -}}\n{%- endmacro -%}\n\n{%- macro turn(message, state) -%}\n    {%- if message.role not in labels -%}\n        {{- raise_exception('Unsupported Ergo chat role: ' ~ message.role) -}}\n    {%- endif -%}\n    {{- ('\\n' if state.started else '') ~ labels[message.role] ~ '<ctrl0>' -}}\n    {%- set state.started = true -%}\n    {%- if message.role == 'assistant' -%}\n        {#- Every assistant turn has a reasoning block, empty when there is no reasoning. -#}\n        {{- '<ctrl1>' ~ text_of(message.reasoning_content) ~ '<ctrl2>' ~ text_of(message.content) -}}\n        {%- for call in message.tool_calls or [] -%}\n            {%- set arguments = call.function.arguments or {} -%}\n            {%- if arguments is string -%}\n                {{- '<ctrl3>{\"name\":' ~ (call.function.name | tojson) ~ ',\"arguments\":' ~ arguments ~ '}<ctrl4>' -}}\n            {%- else -%}\n                {{- '<ctrl3>' ~ ({'name': call.function.name, 'arguments': arguments} | tojson(separators=(',', ':'))) ~ '<ctrl4>' -}}\n            {%- endif -%}\n        {%- endfor -%}\n    {%- else -%}\n        {{- text_of(message.content) -}}\n        {#- The tool definitions go at the end of the first system turn. -#}\n        {%- if labels[message.role] == 'System' and state.tools -%}\n            {{- tool_definitions(state.tools) -}}\n            {%- set state.tools = none -%}\n        {%- endif -%}\n    {%- endif -%}\n    {{- '<ctrl100>' -}}\n{%- endmacro -%}\n\n{%- set state = namespace(started=false, tools=tools, answered=false) -%}\n{%- if messages | selectattr('role', 'in', ['system', 'developer']) | list | length == 0 -%}\n    {{- turn({'role': 'system', 'content': default_system_prompt}, state) -}}\n{%- endif -%}\n{%- for message in messages -%}\n    {%- if message.role in ['tool', 'function'] and state.answered -%}\n        {#- Already written right after the assistant turn it answers. -#}\n        {%- continue -%}\n    {%- endif -%}\n    {%- set state.answered = false -%}\n    {{- turn(message, state) -}}\n    {%- if message.role == 'assistant' and message.tool_calls -%}\n        {#- The format has no call id: the n-th tool result answers the n-th call. Write the results that follow\n            in the order of the calls, then the results that match no call. -#}\n        {%- set state.answered = true -%}\n        {%- set results = namespace(messages=[]) -%}\n        {%- for result in messages[loop.index:] -%}\n            {%- if result.role not in ['tool', 'function'] -%}\n                {%- break -%}\n            {%- endif -%}\n            {%- set results.messages = results.messages + [result] -%}\n        {%- endfor -%}\n        {%- set call_ids = message.tool_calls | selectattr('id', 'defined') | map(attribute='id') | unique | list -%}\n        {%- for call_id in call_ids -%}\n            {%- for result in results.messages if result.tool_call_id == call_id -%}\n                {{- turn(result, state) -}}\n            {%- endfor -%}\n        {%- endfor -%}\n        {%- for result in results.messages if result.tool_call_id not in call_ids -%}\n            {{- turn(result, state) -}}\n        {%- endfor -%}\n    {%- endif -%}\n{%- endfor -%}\n{%- if add_generation_prompt -%}\n    {{- '\\nAssistant<ctrl0><ctrl1>' -}}\n    {%- if enable_thinking is defined and not enable_thinking -%}\n        {{- '<ctrl2>' -}}\n    {%- endif -%}\n{%- endif -%}\n"
+  },
+  "cardData": {
+    "library_name": "transformers",
+    "base_model": "Amazon-FMR/Ergo-bf16",
+    "base_model_relation": "quantized",
+    "license": "other",
+    "license_name": "amazon-ergo-open-weight-license",
+    "license_link": "https://huggingface.co/Amazon-FMR/Ergo/blob/main/LICENSE.md",
+    "pipeline_tag": "text-generation",
+    "language": [
+      "en"
+    ],
+    "tags": [
+      "conversational",
+      "moe",
+      "coding"
+    ]
+  },
+  "transformersInfo": {
+    "auto_model": "AutoModelForCausalLM",
+    "pipeline_tag": "text-generation",
+    "processor": "AutoTokenizer"
+  },
+  "siblings": [
+    {
+      "rfilename": ".gitattributes"
+    },
+    {
+      "rfilename": "Amazon_Ergo_Public_Summary_of_Training_Content.pdf"
+    },
+    {
+      "rfilename": "LICENSE.md"
+    },
+    {
+      "rfilename": "README.md"
+    },
+    {
+      "rfilename": "assets/benchmarks.png"
+    },
+    {
+      "rfilename": "chat_template.jinja"
+    },
+    {
+      "rfilename": "config.json"
+    },
+    {
+      "rfilename": "generation_config.json"
+    },
+    {
+      "rfilename": "model-00001-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00002-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00003-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00004-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00005-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00006-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00007-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00008-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00009-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00010-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00011-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00012-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00013-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00014-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00015-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00016-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00017-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00018-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00019-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00020-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00021-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00022-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00023-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00024-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00025-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00026-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00027-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00028-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00029-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00030-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00031-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00032-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00033-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00034-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00035-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00036-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00037-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00038-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00039-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00040-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00041-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00042-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00043-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00044-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00045-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00046-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00047-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00048-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00049-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00050-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00051-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00052-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00053-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00054-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00055-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00056-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00057-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00058-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00059-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00060-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00061-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00062-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00063-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00064-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model-00065-of-00065.safetensors"
+    },
+    {
+      "rfilename": "model.safetensors.index.json"
+    },
+    {
+      "rfilename": "tokenizer.json"
+    },
+    {
+      "rfilename": "tokenizer.model"
+    },
+    {
+      "rfilename": "tokenizer_config.json"
+    }
+  ],
+  "spaces": [
+    "VIDraft/AI-Model-Market",
+    "staccs/qwencoin-circuit-inspector"
+  ],
+  "createdAt": "2026-11-23T19:59:25.000Z",
+  "safetensors": {
+    "parameters": {
+      "F32": 2283306752,
+      "BF16": 20935868416,
+      "U8": 1082331758592
+    },
+    "total": 1105550933760
+  },
+  "inference": "warm",
+  "usedStorage": 626100459794
+}

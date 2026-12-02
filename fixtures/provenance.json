@@ -1,0 +1,45 @@
+{
+  "fixtures": [
+    {
+      "file": "Amazon-FMR_Ergo.json",
+      "note": "Recorded metadata: license other, gated false, downloads 41, safetensors total 1,105,550,933,760.",
+      "sha": "5700ec7df58ec686f71aff5705e640c03aa530f9",
+      "source": "https://huggingface.co/api/models/Amazon-FMR/Ergo"
+    },
+    {
+      "file": "Amazon-FMR_Ergo-config.json",
+      "note": "Publicly readable (HTTP 200 after redirect) on 2026-12-02. 256 experts, 8 active per token, 64 layers, 8 KV heads, head dim 128, hidden size 8192.",
+      "source": "https://huggingface.co/Amazon-FMR/Ergo/resolve/main/config.json"
+    },
+    {
+      "file": "moonshotai_Kimi-K3.1-Pro.json",
+      "note": "Recorded metadata: license other, gated false, downloads 134,523, safetensors total 2,780,110,363,392.",
+      "sha": "80aff651e9b2d2f5b9f70f92a0a7a77054418e16",
+      "source": "https://huggingface.co/api/models/moonshotai/Kimi-K3.1-Pro"
+    },
+    {
+      "file": "moonshotai_Kimi-K3.1-Pro-config.json",
+      "note": "Publicly readable on 2026-12-02. text_config: hidden 7168, 93 layers, 96 KV heads, 896 experts; head_dim not published, so KV cache is UNKNOWN.",
+      "source": "https://huggingface.co/moonshotai/Kimi-K3.1-Pro/resolve/main/config.json"
+    },
+    {
+      "file": "Qwen_Qwen3-8B.json",
+      "note": "Recorded metadata: license apache-2.0, gated false, downloads 5,410,511, safetensors total 8,190,735,360 (all BF16).",
+      "sha": "b968826d9c46dd6066d109eabc6255188de91218",
+      "source": "https://huggingface.co/api/models/Qwen/Qwen3-8B"
+    },
+    {
+      "file": "Qwen_Qwen3-8B-config.json",
+      "note": "Publicly readable on 2026-12-02. hidden 4096, 36 layers, 8 KV heads, head dim 128.",
+      "source": "https://huggingface.co/Qwen/Qwen3-8B/resolve/main/config.json"
+    },
+    {
+      "file": "meta-llama_Llama-3.1-8B.json",
+      "note": "Recorded metadata: license llama3.1, gated manual, downloads 398,718, safetensors total 8,030,261,248 (all BF16). config.json is NOT publicly readable (HTTP 401, gated model), so KV cache is UNKNOWN for this fixture.",
+      "sha": "d04e592bb4f6aa9cfee91e2e20afa771667e1d4b",
+      "source": "https://huggingface.co/api/models/meta-llama/Llama-3.1-8B"
+    }
+  ],
+  "pulled": "2026-12-02",
+  "pulledBy": "weightport build (public Hugging Face API, no auth)"
+}
